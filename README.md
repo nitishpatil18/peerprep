@@ -61,6 +61,7 @@ node proxy calls python fastapi ml service. ml service fits a tfidf vectorizer o
 - **question bank**: 45 curated problems across dsa, system design, behavioral, and ml fundamentals
 - **session history**: code snapshot, question attempted, duration saved at session end
 - **feedback system**: post-session peer rating and difficulty feedback
+- **auth hardening**: google sign-in only trusts verified emails, failed logins are rate limited, and video signals only reach peers in the same session
 - **skill ratings**: per-topic ratings updated from feedback after every session
 - **recommendations**: personalized question recommendations based on skill ratings and history
 
@@ -107,7 +108,7 @@ npm run dev
 cd server && npm test                 # node's built-in test runner
 cd ml && pip install -r requirements-dev.txt && pytest
 ```
-ci runs both on every push (`.github/workflows/ci.yml`). the server tests cover the match scoring, the rating math and the feedback rules without a database; the ml tests cover the recommender through its http api.
+ci runs both on every push (`.github/workflows/ci.yml`). the server tests cover match scoring (including time zones), the rating math, feedback rules, google sign-in, signaling and the login rate limit without a database; the ml tests cover the recommender through its http api.
 
 ### seed questions
 ```bash
@@ -144,8 +145,6 @@ peerprep/
 - webrtc works on localhost and most networks with turn relay
 - whiteboard sync has a 250ms debounce to avoid mid-stroke interference
 - skill ratings require at least one completed session with a question selected
-- the availability bonus in matching compares each user's saved hours with the server clock (utc on render), not the user's own time zone, so it is off by the zone offset
-- proposal expiry timers live in memory, so a server restart mid-proposal leaves those users unmatched until they leave and rejoin the queue
 
 ---
 

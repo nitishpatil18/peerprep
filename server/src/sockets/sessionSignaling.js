@@ -53,6 +53,10 @@ export function registerSessionHandlers(io, socket) {
   socket.on("rtc:signal", ({ sessionId, to, type, data }) => {
     if (!sessionId || !to || !type) return;
     if (socket.sessionId !== sessionId) return;
+    // only deliver to a socket that is in the same session room. without
+    // this a participant could aim signals at any socket id on the server
+    const room = io.sockets.adapter.rooms.get(roomKey(sessionId));
+    if (!room || !room.has(to) || to === socket.id) return;
     io.to(to).emit("rtc:signal", {
       from: socket.id,
       fromUserId: socket.userId,

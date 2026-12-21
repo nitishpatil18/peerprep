@@ -33,22 +33,50 @@ function roleScore(a, b) {
   return adjacent.has(key) ? 0.6 : 0.2;
 }
 
-function availabilityNow(profile) {
-  const now = new Date();
-  const day = now.getDay();
-  const minute = now.getHours() * 60 + now.getMinutes();
+const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/**
+ * Day of week (0 = Sunday) and minute of day for `now` in the user's own time
+ * zone. Availability slots are saved as the user's local hours, so they must be
+ * compared with the user's local time, not the server's (Render runs in UTC).
+ * An unknown time zone falls back to the server clock.
+ */
+export function localDayMinute(now, timeZone) {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        weekday: "short",
+        hour: "numeric",
+        minute: "numeric",
+        hourCycle: "h23",
+      }).formatToParts(now);
+      const get = (type) => parts.find((p) => p.type === type)?.value;
+      return {
+        day: WEEKDAYS[get("weekday")],
+        minute: Number(get("hour")) * 60 + Number(get("minute")),
+      };
+    } catch {
+      // invalid time zone name, use the server clock below
+    }
+  }
+  return { day: now.getDay(), minute: now.getHours() * 60 + now.getMinutes() };
+}
+
+function availabilityNow(profile, now) {
+  const { day, minute } = localDayMinute(now, profile.timezone);
   return (profile.availability || []).some(
     (s) => s.dayOfWeek === day && minute >= s.startMinute && minute < s.endMinute
   );
 }
 
-export function scoreMatch(a, b) {
+export function scoreMatch(a, b, now = new Date()) {
   const topicSim = jaccard(a.topics, b.topics);
   const skillSim = jaccard(a.skills, b.skills);
   const langSim = jaccard(a.preferredLanguages, b.preferredLanguages);
   const levelSim = levelScore(a.experienceLevel, b.experienceLevel);
   const roleSim = roleScore(a.targetRole, b.targetRole);
-  const bothAvailNow = availabilityNow(a) && availabilityNow(b) ? 1 : 0.7;
+  const bothAvailNow = availabilityNow(a, now) && availabilityNow(b, now) ? 1 : 0.7;
 
   const score =
     0.30 * topicSim +

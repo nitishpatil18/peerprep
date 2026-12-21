@@ -36,37 +36,59 @@ export async function login(req, res) {
   res.json({ token, user: user.toSafeJSON() });
 }
 
-export async function googleLogin(req, res) {
-  const { credential } = req.body || {};
-  if (!credential) return res.status(400).json({ error: "credential required" });
-  let payload;
-  try {
+/**
+ * Google sign-in. Dependencies are injected so it can be tested without
+ * Google or a database.
+ *
+ * The email in the Google token is only trusted when Google says it is
+ * verified. Without that check, someone could sign in with a Google account
+ * whose email they never confirmed and take over the local account that uses
+ * the same address.
+ */
+export function createGoogleLogin({ User, verifyIdToken, signToken }) {
+  return async function googleLogin(req, res) {
+    const { credential } = req.body || {};
+    if (!credential) return res.status(400).json({ error: "credential required" });
+    let payload;
+    try {
+      payload = await verifyIdToken(credential);
+    } catch {
+      return res.status(401).json({ error: "invalid google token" });
+    }
+    const { sub: googleId, email, name, picture, email_verified: emailVerified } = payload;
+    if (!email || emailVerified !== true) {
+      return res.status(401).json({ error: "google account email is not verified" });
+    }
+    let user = await User.findOne({ $or: [{ googleId }, { email }] });
+    if (!user) {
+      user = await User.create({
+        name: name || email.split("@")[0],
+        email,
+        googleId,
+        avatarUrl: picture,
+        provider: "google",
+      });
+    } else if (!user.googleId) {
+      user.googleId = googleId;
+      if (picture && !user.avatarUrl) user.avatarUrl = picture;
+      await user.save();
+    }
+    const token = signToken({ sub: user._id.toString() });
+    res.json({ token, user: user.toSafeJSON() });
+  };
+}
+
+export const googleLogin = createGoogleLogin({
+  User,
+  signToken,
+  verifyIdToken: async (idToken) => {
     const ticket = await googleClient.verifyIdToken({
-      idToken: credential,
+      idToken,
       audience: process.env.GOOGLE_CLIENT_ID,
     });
-    payload = ticket.getPayload();
-  } catch {
-    return res.status(401).json({ error: "invalid google token" });
-  }
-  const { sub: googleId, email, name, picture } = payload;
-  let user = await User.findOne({ $or: [{ googleId }, { email }] });
-  if (!user) {
-    user = await User.create({
-      name: name || email.split("@")[0],
-      email,
-      googleId,
-      avatarUrl: picture,
-      provider: "google",
-    });
-  } else if (!user.googleId) {
-    user.googleId = googleId;
-    if (picture && !user.avatarUrl) user.avatarUrl = picture;
-    await user.save();
-  }
-  const token = signToken({ sub: user._id.toString() });
-  res.json({ token, user: user.toSafeJSON() });
-}
+    return ticket.getPayload();
+  },
+});
 
 export async function me(req, res) {
   const user = await User.findById(req.user.id);

@@ -68,3 +68,37 @@ test("empty topic lists do not count as a match", () => {
   const { breakdown } = scoreMatch({ ...base, topics: [] }, { ...base, topics: [] });
   assert.equal(breakdown.topicSim, 0);
 });
+
+// availability uses the user's own time zone
+import { localDayMinute } from "../src/services/scoringService.js";
+
+// Monday 21 Dec 2026, 10:00 UTC = 15:30 in Asia/Kolkata
+const MON_1000_UTC = new Date("2026-12-21T10:00:00Z");
+const slot = { dayOfWeek: 1, startMinute: 15 * 60, endMinute: 16 * 60 };
+
+test("localDayMinute converts to the given time zone", () => {
+  assert.deepEqual(localDayMinute(MON_1000_UTC, "Asia/Kolkata"), { day: 1, minute: 930 });
+  assert.deepEqual(localDayMinute(MON_1000_UTC, "UTC"), { day: 1, minute: 600 });
+});
+
+test("localDayMinute rolls the weekday over with the time zone", () => {
+  // 20:00 UTC Monday is 01:30 Tuesday in India
+  const d = new Date("2026-12-21T20:00:00Z");
+  assert.deepEqual(localDayMinute(d, "Asia/Kolkata"), { day: 2, minute: 90 });
+});
+
+test("an invalid time zone falls back instead of throwing", () => {
+  const r = localDayMinute(MON_1000_UTC, "Not/AZone");
+  assert.equal(typeof r.day, "number");
+  assert.equal(typeof r.minute, "number");
+});
+
+test("a slot counts when it matches the user's local time, not the server's", () => {
+  const india = { ...base, timezone: "Asia/Kolkata", availability: [slot] };
+  const utc = { ...base, timezone: "UTC", availability: [slot] };
+  // both free "now" in India (15:30 local): full availability weight
+  const both = scoreMatch(india, india, MON_1000_UTC).breakdown.bothAvailNow;
+  assert.equal(both, 1);
+  // the same hours read as UTC (10:00) are not free
+  assert.equal(scoreMatch(utc, utc, MON_1000_UTC).breakdown.bothAvailNow, 0.7);
+});
