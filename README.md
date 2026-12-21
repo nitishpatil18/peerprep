@@ -44,8 +44,8 @@ code editor (monaco) and whiteboard (excalidraw) both sync via yjs, a crdt libra
 ### redis-backed matchmaking with race-condition-safe proposals
 matchmaking queue stored in redis sorted set. matchmaker ticks every 2s, scores all waiting pairs using a weighted compatibility function (topic overlap, experience level, language overlap, role similarity), proposes the best match above a 0.4 threshold. proposal accept flow uses a per-proposal redis lock (`SET NX`) to prevent double-matching when both users accept simultaneously.
 
-### elo-style per-topic skill rating
-each user maintains a rating per topic (starting 1000). after each session, ratings update using peer feedback (1-5 stars) and difficulty feedback (too easy / right / too hard). k-factor decays from 32 to 8 as confidence grows. only topics covered by the attempted question update.
+### feedback-driven per-topic skill rating
+each user has a rating per topic (start 1000, clamped to 400-2000). after a session, the stars your partner gave you and how you found the question's difficulty (too easy / right / too hard) move your ratings for the topics of the question you attempted. the step size is a k-factor that decays from 32 to 8 as you play more. it borrows elo's k-factor idea but has no expected-score term, so it is not full elo. ratings change on the first feedback submission only: editing feedback later updates what is stored but does not re-apply the change.
 
 ### two-stage question recommender
 node proxy calls python fastapi ml service. ml service fits a tfidf vectorizer over all 45 questions. user's weak topics (rating < 1000) form a query string, cosine similarity scores candidates. final score: `0.35 * semantic + 0.40 * topic_overlap + 0.25 * difficulty_fit`. falls back gracefully to random questions if ml service is cold.
@@ -61,7 +61,7 @@ node proxy calls python fastapi ml service. ml service fits a tfidf vectorizer o
 - **question bank**: 45 curated problems across dsa, system design, behavioral, and ml fundamentals
 - **session history**: code snapshot, question attempted, duration saved at session end
 - **feedback system**: post-session peer rating and difficulty feedback
-- **skill ratings**: per-topic elo-style ratings updated after every session
+- **skill ratings**: per-topic ratings updated from feedback after every session
 - **recommendations**: personalized question recommendations based on skill ratings and history
 
 ---
@@ -102,6 +102,13 @@ cp .env.example .env
 npm run dev
 ```
 
+### tests
+```bash
+cd server && npm test                 # node's built-in test runner
+cd ml && pip install -r requirements-dev.txt && pytest
+```
+ci runs both on every push (`.github/workflows/ci.yml`). the server tests cover the match scoring, the rating math and the feedback rules without a database; the ml tests cover the recommender through its http api.
+
 ### seed questions
 ```bash
 cd server
@@ -122,9 +129,11 @@ peerprep/
 │   │   ├── routes/
 │   │   ├── services/     # matchmaker, scoring, queue, skill rating
 │   │   └── sockets/      # socket.io, signaling, y-websocket (vendored)
+│   ├── test/             # unit tests (node --test)
 │   └── scripts/          # seed questions
 └── ml/              # python fastapi ml service
-└── main.py           # tfidf recommender
+    ├── main.py           # tfidf recommender
+    └── tests/            # pytest
 
 ---
 
@@ -135,6 +144,8 @@ peerprep/
 - webrtc works on localhost and most networks with turn relay
 - whiteboard sync has a 250ms debounce to avoid mid-stroke interference
 - skill ratings require at least one completed session with a question selected
+- the availability bonus in matching compares each user's saved hours with the server clock (utc on render), not the user's own time zone, so it is off by the zone offset
+- proposal expiry timers live in memory, so a server restart mid-proposal leaves those users unmatched until they leave and rejoin the queue
 
 ---
 

@@ -10,16 +10,12 @@ app = FastAPI(title="peerprep-ml")
 
 _vectorizer: Optional[TfidfVectorizer] = None
 _question_matrix = None
-_question_slugs: List[str] = []
-
-
-def get_vectorizer():
-    return _vectorizer
+_question_texts: List[str] = []
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "model_loaded": _vectorizer is not None, "cached": len(_question_slugs)}
+    return {"ok": True, "model_loaded": _vectorizer is not None, "cached": len(_question_texts)}
 
 
 class Question(BaseModel):
@@ -48,19 +44,18 @@ def build_text(q: Question) -> str:
 
 
 def get_or_fit_vectorizer(questions: List[Question]):
-    global _vectorizer, _question_matrix, _question_slugs
-
-    slugs = [q.slug for q in questions]
-    if _vectorizer is not None and slugs == _question_slugs:
-        return _vectorizer, _question_matrix
+    global _vectorizer, _question_matrix, _question_texts
 
     texts = [build_text(q) for q in questions]
+    if _vectorizer is not None and texts == _question_texts:
+        return _vectorizer, _question_matrix
+
     vec = TfidfVectorizer(ngram_range=(1, 2), max_features=5000, sublinear_tf=True)
     matrix = vec.fit_transform(texts)
 
     _vectorizer = vec
     _question_matrix = matrix
-    _question_slugs = slugs
+    _question_texts = texts
 
     return vec, matrix
 

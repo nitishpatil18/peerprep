@@ -8,15 +8,15 @@ const BASE_K = 32;
 const MIN_K = 8;
 const K_DECAY_PER_GAME = 2;
 
-function kFactor(gamesPlayed) {
+export function kFactor(gamesPlayed) {
   return Math.max(MIN_K, BASE_K - gamesPlayed * K_DECAY_PER_GAME);
 }
 
-function peerFactor(peerRating) {
+export function peerFactor(peerRating) {
   return (peerRating - 3) / 2;
 }
 
-function difficultyFactor(difficultyRating) {
+export function difficultyFactor(difficultyRating) {
   if (difficultyRating === "too_easy") return 1;
   if (difficultyRating === "too_hard") return -1;
   return 0;
@@ -24,6 +24,24 @@ function difficultyFactor(difficultyRating) {
 
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
+}
+
+/**
+ * Rating change for one topic.
+ *
+ * Both inputs describe the user whose rating is being changed:
+ * peerRating (1-5) is how their partner rated them, and difficultyRating is
+ * how they found the question ("too easy" says something about their level).
+ * Either may be omitted, and then that part contributes nothing.
+ */
+export function ratingDelta({ gamesPlayed = 0, peerRating, difficultyRating }) {
+  const pf = peerRating == null ? 0 : peerFactor(peerRating);
+  const df = difficultyRating == null ? 0 : difficultyFactor(difficultyRating);
+  return kFactor(gamesPlayed) * (0.6 * pf + 0.4 * df);
+}
+
+export function applyDelta(rating, delta) {
+  return clamp(rating + delta, MIN_RATING, MAX_RATING);
 }
 
 export async function updateSkillRatings(userId, { peerRating, difficultyRating, questionSlug }) {
@@ -41,12 +59,13 @@ export async function updateSkillRatings(userId, { peerRating, difficultyRating,
       record = new SkillRating({ user: userId, topic });
     }
 
-    const k = kFactor(record.gamesPlayed);
-    const pf = peerFactor(peerRating);
-    const df = difficultyFactor(difficultyRating);
-    const delta = k * (0.6 * pf + 0.4 * df);
+    const delta = ratingDelta({
+      gamesPlayed: record.gamesPlayed,
+      peerRating,
+      difficultyRating,
+    });
 
-    record.rating = clamp(record.rating + delta, MIN_RATING, MAX_RATING);
+    record.rating = applyDelta(record.rating, delta);
     record.gamesPlayed += 1;
     record.lastUpdated = new Date();
 
